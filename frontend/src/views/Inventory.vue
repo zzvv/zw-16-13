@@ -42,10 +42,17 @@
           </el-select>
         </el-form-item>
         <el-form-item label="源库位">
-          <el-select v-model="moveForm.from_location_id" style="width: 100%" @change="checkMoveCapacity">
+          <el-select v-model="moveForm.from_location_id" style="width: 100%" @change="onFromLocationChange">
             <el-option v-for="l in areaList" :key="l.id" :label="l.name" :value="l.id" />
           </el-select>
         </el-form-item>
+        <div v-if="fromLocationCapacity" class="capacity-info">
+          源库位容量: {{ fromLocationCapacity.used_qty }}/{{ fromLocationCapacity.capacity }}
+          (剩余: {{ fromLocationCapacity.available_capacity }})
+          <span v-if="fromLocationCapacity.force_used_qty > 0" class="force-tag">
+            含强制占用 {{ fromLocationCapacity.force_used_qty }}
+          </span>
+        </div>
         <el-form-item label="目标库位">
           <el-select v-model="moveForm.to_location_id" style="width: 100%" @change="onDestLocationChange">
             <el-option v-for="l in areaList" :key="l.id" :label="l.name" :value="l.id" />
@@ -105,6 +112,7 @@ const filter = ref({ batch_no: '', sku_id: '', location_id: '' })
 const moveDialog = ref(false)
 const forceMoveDialog = ref(false)
 const moveForm = ref({ sku_id: '', from_location_id: '', to_location_id: '', batch_no: '', qty: 1 })
+const fromLocationCapacity = ref(null)
 const destLocationCapacity = ref(null)
 const moveCapacityCheck = ref(null)
 const forceReason = ref('')
@@ -117,6 +125,18 @@ function isNearExpiry(d) {
   if (!d) return false
   const days = Math.ceil((new Date(d) - Date.now()) / 86400000)
   return days <= 7
+}
+
+async function loadFromLocationCapacity(locationId) {
+  if (!locationId) {
+    fromLocationCapacity.value = null
+    return
+  }
+  try {
+    fromLocationCapacity.value = await request.get(`/warehouse/areas/${locationId}/capacity`)
+  } catch (e) {
+    console.error('Failed to load from location capacity', e)
+  }
 }
 
 async function loadDestLocationCapacity(locationId) {
@@ -141,6 +161,11 @@ async function checkMoveCapacity() {
   } catch (e) {
     console.error('Capacity check failed', e)
   }
+}
+
+async function onFromLocationChange() {
+  await loadFromLocationCapacity(moveForm.value.from_location_id)
+  await checkMoveCapacity()
 }
 
 async function onDestLocationChange() {
@@ -213,6 +238,7 @@ async function doForceMove() {
 
 function resetMoveForm() {
   moveForm.value = { sku_id: '', from_location_id: '', to_location_id: '', batch_no: '', qty: 1 }
+  fromLocationCapacity.value = null
   destLocationCapacity.value = null
   moveCapacityCheck.value = null
 }
