@@ -215,6 +215,8 @@ class StockLog(Base):
     biz_type = Column(String(50))
     biz_no = Column(String(50))
     operator_id = Column(Integer, ForeignKey("users.id"))
+    is_force = Column(Boolean, default=False)
+    force_reason = Column(Text)
     created_at = Column(DateTime, server_default=func.now())
     sku = relationship("SKU")
     location = relationship("WarehouseArea")

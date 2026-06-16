@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 from app.core.database import get_db
-from app.models.models import WarehouseArea
-from app.schemas.schemas import WarehouseAreaOut, WarehouseAreaCreate
+from app.models.models import WarehouseArea, Inventory
+from app.schemas.schemas import WarehouseAreaOut, WarehouseAreaCreate, LocationCapacityOut
 from app.routers.auth import get_current_user, require_role
 
 router = APIRouter()
@@ -63,3 +64,63 @@ def get_zones():
         {"value": "cold", "label": "冷链区"},
         {"value": "dangerous", "label": "危险品区"},
     ]
+
+def get_location_used_qty(db: Session, location_id: int) -> int:
+    result = db.query(func.sum(Inventory.quantity)).filter(
+        Inventory.location_id == location_id
+    ).scalar()
+    return int(result or 0)
+
+def check_location_capacity(db: Session, location_id: int, incoming_qty: int) -> dict:
+    location = db.query(WarehouseArea).filter(
+        WarehouseArea.id == location_id,
+        WarehouseArea.is_active == True
+    ).first()
+    if not location:
+        raise HTTPException(status_code=404, detail="库位不存在")
+    
+    current_qty = get_location_used_qty(db, location_id)
+    after_qty = current_qty + incoming_qty
+    is_over = after_qty > location.capacity
+    
+    return {
+        "location_id": location.id,
+        "location_code": location.code,
+        "location_name": location.name,
+        "capacity": location.capacity,
+        "current_qty": current_qty,
+        "incoming_qty": incoming_qty,
+        "after_qty": after_qty,
+        "is_over_capacity": is_over,
+        "exceed_qty": max(0, after_qty - location.capacity)
+    }
+
+@router.get("/areas/{area_id}/capacity", response_model=LocationCapacityOut)
+def get_area_capacity(area_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    location = db.query(WarehouseArea).filter(
+        WarehouseArea.id == area_id,
+        WarehouseArea.is_active == True
+    ).first()
+    if not location:
+        raise HTTPException(status_code=404, detail="库位不存在")
+    
+    used_qty = get_location_used_qty(db, area_id)
+    return {
+        "location_id": location.id,
+        "location_code": location.code,
+        "location_name": location.name,
+        "capacity": location.capacity,
+        "used_qty": used_qty,
+        "available_capacity": location.capacity - used_qty,
+        "occupancy_rate": round(used_qty / location.capacity * 100, 2) if location.capacity > 0 else 0
+    }
+
+@router.post("/areas/{area_id}/check-capacity")
+def check_area_capacity(
+    area_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    incoming_qty = data.get("incoming_qty", 0)
+    return check_location_capacity(db, area_id, incoming_qty)

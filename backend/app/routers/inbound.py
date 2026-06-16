@@ -3,9 +3,10 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime
 from app.core.database import get_db
-from app.models.models import InboundOrder, InboundItem, SKU, WarehouseArea, Inventory, StockLog
-from app.schemas.schemas import InboundOrderOut, InboundOrderCreate, InboundReceive
+from app.models.models import InboundOrder, InboundItem, SKU, WarehouseArea, Inventory, StockLog, UserRole
+from app.schemas.schemas import InboundOrderOut, InboundOrderCreate, InboundReceive, InboundReceiveForce, CapacityCheckResult
 from app.routers.auth import get_current_user, require_role
+from app.routers.warehouse import check_location_capacity
 
 router = APIRouter()
 
@@ -15,6 +16,82 @@ def gen_order_no(prefix: str, db: Session) -> str:
         InboundOrder.created_at >= now.replace(hour=0, minute=0, second=0)
     ).count()
     return f"{prefix}{now.strftime('%Y%m%d')}{str(count + 1).zfill(4)}"
+
+def process_inbound_receive(db: Session, order_id: int, items: List, current_user, is_force: bool = False, force_reason: str = None):
+    order = db.query(InboundOrder).filter(InboundOrder.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="入库单不存在")
+    if order.status == "completed":
+        raise HTTPException(status_code=400, detail="入库单已完成")
+
+    if not is_force:
+        capacity_checks = []
+        for recv in items:
+            check = check_location_capacity(db, recv.location_id, recv.actual_qty)
+            if check["is_over_capacity"]:
+                capacity_checks.append(check)
+        
+        if capacity_checks:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "message": "库位容量不足",
+                    "capacity_checks": capacity_checks
+                }
+            )
+
+    for recv in items:
+        item = db.query(InboundItem).filter(InboundItem.id == recv.item_id, InboundItem.inbound_id == order_id).first()
+        if not item:
+            continue
+        item.actual_qty = recv.actual_qty
+        item.location_id = recv.location_id
+        item.batch_no = recv.batch_no
+        item.status = "received"
+
+        inv = db.query(Inventory).filter(
+            Inventory.sku_id == item.sku_id,
+            Inventory.location_id == recv.location_id,
+            Inventory.batch_no == recv.batch_no,
+        ).first()
+        if inv:
+            before = inv.quantity
+            inv.quantity += recv.actual_qty
+            inv.available_qty += recv.actual_qty
+            inv.production_date = item.production_date
+            inv.expiry_date = item.expiry_date
+        else:
+            before = 0
+            inv = Inventory(
+                sku_id=item.sku_id,
+                location_id=recv.location_id,
+                batch_no=recv.batch_no,
+                quantity=recv.actual_qty,
+                available_qty=recv.actual_qty,
+                production_date=item.production_date,
+                expiry_date=item.expiry_date,
+            )
+            db.add(inv)
+
+        log = StockLog(
+            sku_id=item.sku_id,
+            location_id=recv.location_id,
+            batch_no=recv.batch_no,
+            change_qty=recv.actual_qty,
+            before_qty=before,
+            after_qty=before + recv.actual_qty,
+            biz_type="inbound_force" if is_force else "inbound",
+            biz_no=order.order_no,
+            operator_id=current_user.id,
+            is_force=is_force,
+            force_reason=force_reason if is_force else None,
+        )
+        db.add(log)
+
+    order.status = "completed"
+    order.completed_at = datetime.now()
+    db.commit()
+    return {"message": "强制入库完成" if is_force else "入库完成"}
 
 @router.get("", response_model=List[InboundOrderOut])
 def list_inbounds(
@@ -63,63 +140,37 @@ def get_inbound(order_id: int, db: Session = Depends(get_db), current_user=Depen
         raise HTTPException(status_code=404, detail="入库单不存在")
     return order
 
-@router.post("/{order_id}/receive")
-def receive_inbound(order_id: int, items: List[InboundReceive], db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+@router.post("/{order_id}/check-capacity", response_model=List[CapacityCheckResult])
+def check_inbound_capacity(
+    order_id: int,
+    items: List[InboundReceive],
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
     order = db.query(InboundOrder).filter(InboundOrder.id == order_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="入库单不存在")
-    if order.status == "completed":
-        raise HTTPException(status_code=400, detail="入库单已完成")
-
+    
+    results = []
     for recv in items:
-        item = db.query(InboundItem).filter(InboundItem.id == recv.item_id, InboundItem.inbound_id == order_id).first()
-        if not item:
-            continue
-        item.actual_qty = recv.actual_qty
-        item.location_id = recv.location_id
-        item.batch_no = recv.batch_no
-        item.status = "received"
+        check = check_location_capacity(db, recv.location_id, recv.actual_qty)
+        results.append(check)
+    return results
 
-        # Update inventory
-        inv = db.query(Inventory).filter(
-            Inventory.sku_id == item.sku_id,
-            Inventory.location_id == recv.location_id,
-            Inventory.batch_no == recv.batch_no,
-        ).first()
-        if inv:
-            before = inv.quantity
-            inv.quantity += recv.actual_qty
-            inv.available_qty += recv.actual_qty
-            inv.production_date = item.production_date
-            inv.expiry_date = item.expiry_date
-        else:
-            before = 0
-            inv = Inventory(
-                sku_id=item.sku_id,
-                location_id=recv.location_id,
-                batch_no=recv.batch_no,
-                quantity=recv.actual_qty,
-                available_qty=recv.actual_qty,
-                production_date=item.production_date,
-                expiry_date=item.expiry_date,
-            )
-            db.add(inv)
+@router.post("/{order_id}/receive")
+def receive_inbound(
+    order_id: int,
+    items: List[InboundReceive],
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    return process_inbound_receive(db, order_id, items, current_user, is_force=False)
 
-        # Stock log
-        log = StockLog(
-            sku_id=item.sku_id,
-            location_id=recv.location_id,
-            batch_no=recv.batch_no,
-            change_qty=recv.actual_qty,
-            before_qty=before,
-            after_qty=before + recv.actual_qty,
-            biz_type="inbound",
-            biz_no=order.order_no,
-            operator_id=current_user.id,
-        )
-        db.add(log)
-
-    order.status = "completed"
-    order.completed_at = datetime.now()
-    db.commit()
-    return {"message": "入库完成"}
+@router.post("/{order_id}/receive-force")
+def receive_inbound_force(
+    order_id: int,
+    data: InboundReceiveForce,
+    db: Session = Depends(get_db),
+    current_user=require_role("admin")
+):
+    return process_inbound_receive(db, order_id, data.items, current_user, is_force=True, force_reason=data.force_reason)

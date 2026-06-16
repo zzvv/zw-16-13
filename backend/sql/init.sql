@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS stock_logs (
     biz_type VARCHAR(50),
     biz_no VARCHAR(50),
     operator_id INT,
+    is_force BOOLEAN DEFAULT FALSE,
+    force_reason TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (sku_id) REFERENCES skus(id),
     FOREIGN KEY (location_id) REFERENCES warehouse_areas(id),

@@ -327,6 +327,58 @@ class ZoneOccupancy(BaseModel):
     used_capacity: int
     occupancy_rate: float
 
+class LocationCapacityOut(BaseModel):
+    location_id: int
+    location_code: str
+    location_name: str
+    capacity: int
+    used_qty: int
+    available_capacity: int
+    occupancy_rate: float
+
+    class Config:
+        from_attributes = True
+
+class InboundReceiveForce(BaseModel):
+    items: List[InboundReceive]
+    force_reason: str
+
+class InventoryMoveForce(BaseModel):
+    move_data: InventoryMove
+    force_reason: str
+
+class StockLogOut(BaseModel):
+    id: int
+    sku_id: int
+    location_id: int
+    batch_no: Optional[str] = None
+    change_qty: int
+    before_qty: int
+    after_qty: int
+    biz_type: str
+    biz_no: Optional[str] = None
+    operator_id: Optional[int] = None
+    is_force: bool
+    force_reason: Optional[str] = None
+    created_at: datetime
+    sku: Optional[SKUOut] = None
+    location: Optional[WarehouseAreaOut] = None
+    operator: Optional[UserOut] = None
+
+    class Config:
+        from_attributes = True
+
+class CapacityCheckResult(BaseModel):
+    location_id: int
+    location_code: str
+    location_name: str
+    capacity: int
+    current_qty: int
+    incoming_qty: int
+    after_qty: int
+    is_over_capacity: bool
+    exceed_qty: int
+
 class DashboardOut(BaseModel):
     stats: DashboardStats
     trends: List[TrendData]

@@ -1,0 +1,3 @@
+ALTER TABLE stock_logs
+ADD COLUMN is_force BOOLEAN DEFAULT FALSE,
+ADD COLUMN force_reason TEXT;
