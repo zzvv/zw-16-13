@@ -87,6 +87,7 @@ class Inventory(Base):
     quantity = Column(Integer, default=0)
     available_qty = Column(Integer, default=0)
     locked_qty = Column(Integer, default=0)
+    force_qty = Column(Integer, default=0)
     production_date = Column(DateTime)
     expiry_date = Column(DateTime)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

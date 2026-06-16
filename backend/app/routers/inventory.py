@@ -32,8 +32,11 @@ def process_inventory_move(db: Session, data: InventoryMove, current_user, is_fo
             )
 
     before_src = inv.quantity
+    src_force_qty = inv.force_qty or 0
+    force_portion = min(data.qty, src_force_qty)
     inv.quantity -= data.qty
     inv.available_qty -= data.qty
+    inv.force_qty = max(0, src_force_qty - force_portion)
 
     dest = db.query(Inventory).filter(
         Inventory.sku_id == data.sku_id,
@@ -44,6 +47,8 @@ def process_inventory_move(db: Session, data: InventoryMove, current_user, is_fo
         before_dest = dest.quantity
         dest.quantity += data.qty
         dest.available_qty += data.qty
+        if is_force:
+            dest.force_qty = (dest.force_qty or 0) + data.qty
     else:
         before_dest = 0
         dest = Inventory(
@@ -52,6 +57,7 @@ def process_inventory_move(db: Session, data: InventoryMove, current_user, is_fo
             batch_no=data.batch_no,
             quantity=data.qty,
             available_qty=data.qty,
+            force_qty=data.qty if is_force else 0,
             production_date=inv.production_date,
             expiry_date=inv.expiry_date,
         )

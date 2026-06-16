@@ -63,6 +63,9 @@
             <div v-if="receiveMap[item.id].location_id && locationCapacity[receiveMap[item.id].location_id]" class="capacity-info" :class="{ 'over-capacity': isLocationOverCapacity(item.id) }">
               容量: {{ locationCapacity[receiveMap[item.id].location_id]?.used_qty }}/{{ locationCapacity[receiveMap[item.id].location_id]?.capacity }}
               (剩余: {{ locationCapacity[receiveMap[item.id].location_id]?.available_capacity }})
+              <span v-if="locationCapacity[receiveMap[item.id].location_id]?.force_used_qty > 0" class="force-tag">
+                含强制占用 {{ locationCapacity[receiveMap[item.id].location_id]?.force_used_qty }}
+              </span>
             </div>
           </div>
           <div class="receive-item-inputs">
@@ -153,10 +156,17 @@ async function checkItemCapacity(itemId) {
     return
   }
   try {
+    const allItems = Object.values(receiveMap.value).filter(r => r.location_id === item.location_id)
+    const totalQty = allItems.reduce((sum, r) => sum + (r.actual_qty || 0), 0)
     const result = await request.post(`/warehouse/areas/${item.location_id}/check-capacity`, {
-      incoming_qty: item.actual_qty
+      incoming_qty: totalQty
     })
-    capacityChecks[itemId] = result
+    for (const r of allItems) {
+      const key = Object.keys(receiveMap.value).find(k => receiveMap.value[k] === r)
+      if (key) {
+        capacityChecks[key] = { ...result, incoming_qty: r.actual_qty, after_qty: result.current_qty + totalQty }
+      }
+    }
   } catch (e) {
     console.error('Capacity check failed', e)
   }
@@ -270,4 +280,5 @@ onMounted(async () => {
 .capacity-info { font-size: 12px; color: #67c23a; }
 .capacity-info.over-capacity { color: #f56c6c; }
 .capacity-warning { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 12px; background: #fef0f0; border-radius: 4px; color: #f56c6c; font-size: 13px; }
+.force-tag { margin-left: 6px; padding: 1px 6px; background: #fdf6ec; border: 1px solid #e6a23c; border-radius: 3px; color: #e6a23c; font-size: 11px; }
 </style>

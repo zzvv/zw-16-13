@@ -114,6 +114,7 @@ class InventoryOut(BaseModel):
     quantity: int
     available_qty: int
     locked_qty: int
+    force_qty: int
     production_date: Optional[datetime] = None
     expiry_date: Optional[datetime] = None
     updated_at: datetime
@@ -325,6 +326,8 @@ class ZoneOccupancy(BaseModel):
     zone: str
     total_capacity: int
     used_capacity: int
+    force_used_capacity: int
+    normal_used_capacity: int
     occupancy_rate: float
 
 class LocationCapacityOut(BaseModel):
@@ -333,6 +336,8 @@ class LocationCapacityOut(BaseModel):
     location_name: str
     capacity: int
     used_qty: int
+    force_used_qty: int
+    normal_used_qty: int
     available_capacity: int
     occupancy_rate: float
 
@@ -374,6 +379,8 @@ class CapacityCheckResult(BaseModel):
     location_name: str
     capacity: int
     current_qty: int
+    force_qty: int
+    normal_qty: int
     incoming_qty: int
     after_qty: int
     is_over_capacity: bool

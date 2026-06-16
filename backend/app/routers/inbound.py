@@ -25,9 +25,14 @@ def process_inbound_receive(db: Session, order_id: int, items: List, current_use
         raise HTTPException(status_code=400, detail="入库单已完成")
 
     if not is_force:
-        capacity_checks = []
+        location_agg = {}
         for recv in items:
-            check = check_location_capacity(db, recv.location_id, recv.actual_qty)
+            location_agg.setdefault(recv.location_id, 0)
+            location_agg[recv.location_id] += recv.actual_qty
+        
+        capacity_checks = []
+        for loc_id, total_qty in location_agg.items():
+            check = check_location_capacity(db, loc_id, total_qty)
             if check["is_over_capacity"]:
                 capacity_checks.append(check)
         
@@ -58,6 +63,8 @@ def process_inbound_receive(db: Session, order_id: int, items: List, current_use
             before = inv.quantity
             inv.quantity += recv.actual_qty
             inv.available_qty += recv.actual_qty
+            if is_force:
+                inv.force_qty = (inv.force_qty or 0) + recv.actual_qty
             inv.production_date = item.production_date
             inv.expiry_date = item.expiry_date
         else:
@@ -68,6 +75,7 @@ def process_inbound_receive(db: Session, order_id: int, items: List, current_use
                 batch_no=recv.batch_no,
                 quantity=recv.actual_qty,
                 available_qty=recv.actual_qty,
+                force_qty=recv.actual_qty if is_force else 0,
                 production_date=item.production_date,
                 expiry_date=item.expiry_date,
             )
@@ -151,9 +159,14 @@ def check_inbound_capacity(
     if not order:
         raise HTTPException(status_code=404, detail="入库单不存在")
     
-    results = []
+    location_agg = {}
     for recv in items:
-        check = check_location_capacity(db, recv.location_id, recv.actual_qty)
+        location_agg.setdefault(recv.location_id, 0)
+        location_agg[recv.location_id] += recv.actual_qty
+    
+    results = []
+    for loc_id, total_qty in location_agg.items():
+        check = check_location_capacity(db, loc_id, total_qty)
         results.append(check)
     return results
 

@@ -54,6 +54,9 @@
         <div v-if="destLocationCapacity" class="capacity-info" :class="{ 'over-capacity': moveCapacityCheck?.is_over_capacity }">
           目标库位容量: {{ destLocationCapacity.used_qty }}/{{ destLocationCapacity.capacity }}
           (剩余: {{ destLocationCapacity.available_capacity }})
+          <span v-if="destLocationCapacity.force_used_qty > 0" class="force-tag">
+            含强制占用 {{ destLocationCapacity.force_used_qty }}
+          </span>
         </div>
         <el-form-item label="批次号"><el-input v-model="moveForm.batch_no" @change="checkMoveCapacity" /></el-form-item>
         <el-form-item label="数量">
@@ -245,4 +248,5 @@ onMounted(async () => {
   color: #f56c6c;
   font-size: 13px;
 }
+.force-tag { margin-left: 6px; padding: 1px 6px; background: #fdf6ec; border: 1px solid #e6a23c; border-radius: 3px; color: #e6a23c; font-size: 11px; }
 </style>

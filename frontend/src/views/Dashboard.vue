@@ -99,14 +99,37 @@ function initCharts() {
 
   zChart = echarts.init(zoneChart.value)
   zChart.setOption({
-    tooltip: { trigger: 'axis', formatter: '{b}: {c}%' },
+    tooltip: {
+      trigger: 'axis',
+      formatter: function(params) {
+        let tip = params[0].name + '<br/>'
+        params.forEach(p => {
+          tip += p.marker + p.seriesName + ': ' + p.value + '<br/>'
+        })
+        return tip
+      }
+    },
+    legend: { data: ['正常占用', '强制占用'] },
     xAxis: { type: 'category', data: data.value.zone_occupancy.map(z => zoneLabel(z.zone)) },
-    yAxis: { type: 'value', max: 100 },
-    series: [{
-      type: 'bar',
-      data: data.value.zone_occupancy.map(z => ({ value: z.occupancy_rate, itemStyle: { color: getZoneColor(z.occupancy_rate) } })),
-      barWidth: '50%',
-    }],
+    yAxis: { type: 'value' },
+    series: [
+      {
+        name: '正常占用',
+        type: 'bar',
+        stack: 'total',
+        data: data.value.zone_occupancy.map(z => z.normal_used_capacity),
+        itemStyle: { color: '#67c23a' },
+        barWidth: '50%',
+      },
+      {
+        name: '强制占用',
+        type: 'bar',
+        stack: 'total',
+        data: data.value.zone_occupancy.map(z => z.force_used_capacity),
+        itemStyle: { color: '#e6a23c' },
+        barWidth: '50%',
+      },
+    ],
   })
 }
 

@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS inventory (
     quantity INT DEFAULT 0,
     available_qty INT DEFAULT 0,
     locked_qty INT DEFAULT 0,
+    force_qty INT DEFAULT 0,
     production_date DATETIME,
     expiry_date DATETIME,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

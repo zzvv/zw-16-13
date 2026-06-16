@@ -1,3 +1,6 @@
 ALTER TABLE stock_logs
 ADD COLUMN is_force BOOLEAN DEFAULT FALSE,
 ADD COLUMN force_reason TEXT;
+
+ALTER TABLE inventory
+ADD COLUMN force_qty INT DEFAULT 0;

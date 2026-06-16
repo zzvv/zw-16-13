@@ -62,16 +62,18 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
     for z in zones:
         key = z.zone
         if key not in zone_data:
-            zone_data[key] = {"total_capacity": 0, "used_capacity": 0}
+            zone_data[key] = {"total_capacity": 0, "used_capacity": 0, "force_used_capacity": 0}
         zone_data[key]["total_capacity"] += z.capacity
     inv_by_loc = db.query(
         Inventory.location_id,
-        func.sum(Inventory.quantity).label("qty")
+        func.sum(Inventory.quantity).label("qty"),
+        func.sum(Inventory.force_qty).label("fqty")
     ).group_by(Inventory.location_id).all()
-    for loc_id, qty in inv_by_loc:
+    for loc_id, qty, fqty in inv_by_loc:
         loc = db.query(WarehouseArea).filter(WarehouseArea.id == loc_id).first()
         if loc and loc.zone in zone_data:
             zone_data[loc.zone]["used_capacity"] += int(qty)
+            zone_data[loc.zone]["force_used_capacity"] += int(fqty or 0)
 
     zone_occupancy = []
     for zone, data in zone_data.items():
@@ -80,6 +82,8 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
             "zone": zone,
             "total_capacity": data["total_capacity"],
             "used_capacity": data["used_capacity"],
+            "force_used_capacity": data["force_used_capacity"],
+            "normal_used_capacity": data["used_capacity"] - data["force_used_capacity"],
             "occupancy_rate": rate,
         })
 
